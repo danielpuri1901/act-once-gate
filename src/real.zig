@@ -85,7 +85,10 @@ fn serve(comptime bug: gate.Bug, in: i32, out: i32) !void {
     try g.recover(&env, limits);
     var m: Message = undefined;
     while (try readMessage(in, &m)) switch (m.tag) {
-        .submit => try g.submit(m.id),
+        .submit => g.submit(m.id) catch |err| switch (err) {
+            error.LogFull => try env.answer(m.id, .failed), // not recorded, not sent
+            else => return err,
+        },
         .reply => try g.reply(m.id, m.value != 0),
         .tick => try g.tick(),
         else => unreachable,
@@ -188,7 +191,7 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
                     _ = linux.kill(c.pid, .KILL);
                     total.kills += 1;
                 } else total.panics += 1;
-                var status: u32 = 0;
+                var status: i32 = 0;
                 _ = linux.waitpid(c.pid, &status, 0);
                 // Messages that were already written stay on their way.
                 while (!ended and try readMessage(c.from, &m)) {
@@ -235,9 +238,10 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
                 },
                 .arrive => {
                     // The network keeps the in-flight bound: a copy that would be late is lost.
-                    if (clock() >= e.sent_at + limits.max_flight) continue;
+                    const at = clock();
+                    if (at >= e.sent_at + limits.max_flight) continue;
                     const known = a < actions and attempt < 2 and asked[a][attempt];
-                    const r = tool.call(clock(), e.id, e.key, known, known and refuses[a], true, limits.retention);
+                    const r = tool.call(at, e.id, e.key, known, known and refuses[a], true, limits.retention);
                     if (faulty and random.float(f64) < 0.1) continue; // ack lost
                     queue.push(.{ .t = clock() + Net.delay(random), .kind = .reply, .id = e.id, .refused = r.refused });
                 },
@@ -255,7 +259,7 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
     }
     if (child) |c| {
         _ = linux.kill(c.pid, .KILL);
-        var status: u32 = 0;
+        var status: i32 = 0;
         _ = linux.waitpid(c.pid, &status, 0);
         _ = linux.close(c.to);
         _ = linux.close(c.from);
@@ -282,8 +286,7 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
 }
 
 /// Run episodes until one breaks an invariant or the time budget is spent.
-pub fn trial(comptime bug: gate.Bug, io: std.Io, number: u64, budget_seconds: u64) !Result {
-    _ = io;
+pub fn trial(comptime bug: gate.Bug, number: u64, budget_seconds: u64) !Result {
     var prng: std.Random.DefaultPrng = .init(clock() ^ number);
     var total: Result = .{};
     const start = clock();

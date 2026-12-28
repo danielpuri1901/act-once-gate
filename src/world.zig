@@ -24,7 +24,11 @@ pub const Options = struct {
     keys: bool = true,
     /// false: the in-flight assumption is violated. Delays reach past the retention time.
     bounded: bool = true,
+    /// true: the gate's clock can step back while the gate is down.
+    clock_steps_back: bool = false,
 };
+/// The gate's clock starts here, so that it has room to step back.
+const epoch = 10_000 * second;
 
 pub const Violation = enum { none, fired_twice, done_without_one_effect, failed_with_effect, unfinished, unrequested_effect };
 
@@ -55,6 +59,10 @@ pub const Stats = struct {
     key_replays: u64 = 0,
     expired_key_arrivals: u64 = 0,
     refusals: u64 = 0,
+    /// Seeds with an outage or a gate downtime longer than the retention time, and the actions of all other seeds.
+    seeds_with_long_blackout: u64 = 0,
+    calm_actions: u64 = 0,
+    calm_unknown: u64 = 0,
 
     pub fn add(a: *Stats, b: Stats) void {
         inline for (@typeInfo(Stats).@"struct".field_names) |name| {
@@ -175,6 +183,9 @@ pub fn World(comptime bug: gate.Bug) type {
         clock: u64,
         crash_at: u64,
         crashes: u32,
+        /// How far the gate's clock is behind.
+        skew: u64,
+        long_blackout: bool,
         alive: bool,
         gate_state: Gate,
         disk: Disk,
@@ -224,6 +235,8 @@ pub fn World(comptime bug: gate.Bug) type {
             w.options = options;
             w.clock = 0;
             w.crashes = 0;
+            w.skew = 0;
+            w.long_blackout = false;
             w.alive = false;
             w.disk.len = 0;
             w.disk.synced = 0;
@@ -253,6 +266,7 @@ pub fn World(comptime bug: gate.Bug) type {
                 for (&w.outages) |*o| if (w.chance(0.25)) {
                     const start = w.between(0, 90 * second);
                     o.* = .{ start, start + w.heavyTail(1 * second, 2 * limits.retention) };
+                    if (o[1] - start > limits.retention) w.long_blackout = true;
                 };
                 w.crash_at = std.math.maxInt(u64);
             } else {
@@ -280,7 +294,7 @@ pub fn World(comptime bug: gate.Bug) type {
         // ---- the Env the gate sees ----
 
         pub fn now(w: *Self) u64 {
-            return w.clock;
+            return epoch + w.clock - w.skew;
         }
 
         pub fn newKey(w: *Self) u128 {
@@ -352,6 +366,7 @@ pub fn World(comptime bug: gate.Bug) type {
             w.stats.requests_sent += 1;
             w.note("send", r.id, @truncate(r.key));
             var copies: u32 = 1;
+            const decided = r.sent_at + w.skew - epoch; // on the world's clock
             if (w.faulty() and (w.inOutage() or w.chance(w.faults.lose_request))) {
                 copies = 0;
                 w.stats.requests_lost += 1;
@@ -361,11 +376,11 @@ pub fn World(comptime bug: gate.Bug) type {
                 w.stats.redeliveries += 1;
             }
             for (0..copies) |_| w.queue.push(.{
-                .t = r.sent_at + w.flight(),
+                .t = decided + w.flight(),
                 .kind = .arrive,
                 .id = r.id,
                 .key = r.key,
-                .sent_at = r.sent_at,
+                .sent_at = decided,
             });
             try w.crashPoint();
         }
@@ -406,6 +421,8 @@ pub fn World(comptime bug: gate.Bug) type {
             w.note("crash", @intFromBool(power), w.disk.len);
             const down = if (w.chance(0.9)) w.between(1 * ms, 2 * second) else w.heavyTail(2 * second, 2 * limits.retention);
             w.queue.push(.{ .t = w.clock + down, .kind = .restart });
+            if (down > limits.retention) w.long_blackout = true;
+            if (w.options.clock_steps_back and w.chance(0.5)) w.skew += w.between(0, limits.retention);
             if (!w.options.swarm) w.crash_at = w.clock + down + w.between(0, 20 * second);
         }
 
@@ -446,7 +463,10 @@ pub fn World(comptime bug: gate.Bug) type {
                     const a: usize = @intCast(e.id >> 8);
                     const attempt: usize = @intCast(e.id & 0xff);
                     w.asked[a][attempt] = true;
-                    if (w.alive and w.answers[a][attempt] == null) try w.gate_state.submit(e.id);
+                    if (w.alive and w.answers[a][attempt] == null) w.gate_state.submit(e.id) catch |err| switch (err) {
+                        error.LogFull => try w.answer(e.id, .failed), // not recorded, not sent
+                        error.Crash => return error.Crash,
+                    };
                 },
                 .arrive => w.arrive(e),
                 .reply => if (w.alive) {
@@ -459,7 +479,11 @@ pub fn World(comptime bug: gate.Bug) type {
         pub fn run(w: *Self) Violation {
             while (true) {
                 const event = w.queue.nextTime();
-                const wake = if (w.alive) w.gate_state.nextWake() else std.math.maxInt(u64);
+                var wake: u64 = std.math.maxInt(u64);
+                if (w.alive) {
+                    const at = w.gate_state.nextWake(); // on the gate's clock
+                    if (at != std.math.maxInt(u64)) wake = (at +| w.skew) -| epoch;
+                }
                 const timed = if (w.alive and w.faulty() and w.crashes < max_crashes) w.crash_at else std.math.maxInt(u64);
                 const next = @min(event, wake, timed);
                 if (next == std.math.maxInt(u64) or next > give_up) break;
@@ -497,6 +521,10 @@ pub fn World(comptime bug: gate.Bug) type {
                     if (o == .failed and fx[attempt] != 0) v = .failed_with_effect;
                 }
                 s.actions += 1;
+                if (!w.long_blackout) {
+                    s.calm_actions += 1;
+                    if (last == .unknown) s.calm_unknown += 1;
+                }
                 s.max_effects = @max(s.max_effects, total);
                 if (total == 1) s.fired_once += 1;
                 if (total >= 2) {
@@ -522,15 +550,16 @@ pub fn World(comptime bug: gate.Bug) type {
                     },
                 }
             }
+            if (w.long_blackout) s.seeds_with_long_blackout = 1;
             if (v != .none) s.violating_seeds = 1;
             return v;
         }
     };
 }
 
-pub const Outcome = struct { violation: Violation, stats: Stats, hash: u64 };
+pub const SeedResult = struct { violation: Violation, stats: Stats, hash: u64 };
 
-pub fn runSeed(comptime bug: gate.Bug, seed: u64, options: Options, trace: ?*std.Io.Writer) Outcome {
+pub fn runSeed(comptime bug: gate.Bug, seed: u64, options: Options, trace: ?*std.Io.Writer) SeedResult {
     var w: World(bug) = undefined;
     w.init(seed, options, trace);
     const v = w.run();
@@ -576,4 +605,20 @@ test "recovery stops at a torn tail and at a flipped bit" {
         try std.testing.expectEqual(1, g.len);
         try std.testing.expectEqual(gate.record_len, w.disk.len);
     }
+}
+
+test "a full log is an error the agent hears" {
+    var w: World(.none) = undefined;
+    w.init(1, .{}, null);
+    w.faults.crash_per_io = 0;
+    var g: gate.Gate(World(.none), .none) = undefined;
+    try g.recover(&w, limits);
+    for (0..gate.max_intents) |id| try g.submit(id);
+    try std.testing.expectError(error.LogFull, g.submit(gate.max_intents));
+}
+
+test "a clock that steps back breaks the real gate" {
+    var total: Stats = .{};
+    for (0..5000) |seed| total.add(runSeed(.none, seed, .{ .clock_steps_back = true }, null).stats);
+    try std.testing.expect(total.fired_twice > 0);
 }

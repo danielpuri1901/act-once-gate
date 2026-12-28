@@ -109,6 +109,7 @@ pub fn Gate(comptime Env: type, comptime bug: Bug) type {
         }
 
         /// The agent asks for an action. Asking again with the same id is safe.
+        /// `error.LogFull` means the action was not recorded and was not sent.
         pub fn submit(self: *Self, id: u64) !void {
             if (self.find(id)) |it| {
                 if (it.outcome) |o| try self.env.answer(id, o);
@@ -116,7 +117,7 @@ pub fn Gate(comptime Env: type, comptime bug: Bug) type {
             }
             const key = self.env.newKey();
             const t0 = self.env.now();
-            const it = self.add(id, key, t0, false) orelse return;
+            const it = self.add(id, key, t0, false) orelse return error.LogFull;
             try self.env.append(&encode(kind_intent, id, key, t0));
             if (bug == .send_before_sync) {
                 try self.transmit(it);

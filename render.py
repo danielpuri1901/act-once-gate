@@ -21,7 +21,8 @@ def secs(x):
     return f"{x * 1000:.3g} ms" if x < 1 else f"{x:.3g} s"
 
 
-worlds = {"main": "keys honoured", "ignores_keys": "keys ignored", "unbounded": "in-flight bound broken"}
+worlds = {"main": "keys honoured", "ignores_keys": "keys ignored", "unbounded": "in-flight bound broken",
+          "clock_steps_back": "gate clock steps back"}
 many = {m["world"]: m for m in r["many"]}
 rows = [[worlds[w], f'{m["seeds"]:,}', f'{m["actions"]:,}', f'{m["fired_once"]:,}',
          f'{m["fired_twice"]:,} (max {m["max_effects"]})', f'{m["lost_failed"]:,}', f'{m["lost_unknown"]:,}',
@@ -32,8 +33,12 @@ blocks = {"worlds": table(["tool and network", "seeds", "actions", "fired once",
 
 m = many["main"]
 names = ["process_crashes", "power_losses", "damaged_log_tails", "requests_sent", "requests_lost", "acks_lost",
-         "redeliveries", "late_commits", "key_replays", "expired_key_arrivals", "refusals", "unfinished"]
+         "redeliveries", "late_commits", "key_replays", "expired_key_arrivals", "refusals", "unfinished",
+         "seeds_with_long_blackout"]
 blocks["faults"] = table(["in the main world", "count"], [[n.replace("_", " "), f"{m[n]:,}"] for n in names])
+blocks["calm"] = (f'{m["seeds_with_long_blackout"]:,} of {m["seeds"]:,} seeds '
+                  f'({pct(m["seeds_with_long_blackout"], m["seeds"])}) had an outage or a gate downtime longer than the retention. '
+                  f'In all other seeds, {pct(m["calm_unknown"], m["calm_actions"])} of actions ended unknown.')
 blocks["speed"] = (f'The {m["seeds"]:,} main seeds took {m["seconds"]:.1f} s on {m["threads"]} threads '
                    f'({m["seeds_per_second"]:,.0f} seeds per second).')
 
@@ -61,6 +66,21 @@ for b, name in [(0, "none, the real gate"), *BUGS.items()]:
                  f'{sum(t["episodes"] for t in trials):,}', f'{sum(t["kills"] for t in trials):,}'])
 blocks["baseline"] = table(["planted bug", "trials that found it in 60 s", "median time when found",
                             "found in the same time as the simulator", "episodes", "SIGKILLs"], rows)
+limit = {b: hunt[b, "swarm"].get("seconds_median") for b in range(1, 6)}
+tries = {b: [t for t in r["baseline"] if t["bug_number"] == b and t["found"]] for b in range(1, 6)}
+same = all(limit[b] is not None and sum(t["seconds"] <= limit[b] for t in tries[b]) >= 3 for b in limit)
+full = all(sum(t["seconds"] <= t["budget_seconds"] for t in tries[b]) >= 3 for b in tries)
+fewer = all(hunt[b, "uniform"]["found"] and hunt[b, "swarm"]["found"]
+            and hunt[b, "uniform"]["seeds_median"] <= hunt[b, "swarm"]["seeds_median"] for b in limit)
+rules = [["a double action in the main world", m["fired_twice"] > 0],
+         ["a planted bug never found by the simulator", any(not hunt[b, "swarm"]["found"] for b in limit)],
+         ["random faults do as well, same running time", same],
+         ["random faults do as well, full 60 seconds", full]]
+blocks["verdict"] = table(["failure rule", "happened"], [[name, "yes" if hit else "no"] for name, hit in rules])
+blocks["uniform"] = ("The uniform simulator needs no more seeds than the swarm simulator for any of the five bugs." if fewer else
+    "Seeds needed, uniform against swarm (median): " + ", ".join(
+        f'bug {b}: {hunt[b, "uniform"].get("seeds_median", "not found")} against {hunt[b, "swarm"].get("seeds_median", "not found")}'
+        for b in limit) + ".")
 blocks["source"] = f'Source: [the run]({r["run"]}), commit `{r["commit"][:7]}`, Zig {r["zig"]}, {r["cpu"]}.'
 
 readme = root / "README.md"

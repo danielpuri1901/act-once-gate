@@ -1,7 +1,7 @@
 //! sim <seed> <bug>                      replay one seed and print its trace
 //! check <bug> <seeds>                   bug 0 must pass all seeds, another bug must be caught
 //! hunt <bug> <swarm|uniform> <ranges>   part one: seeds needed to find a planted bug
-//! many <main|ignores_keys|unbounded> <seeds>   part two: the real gate over many seeds
+//! many <main|ignores_keys|unbounded|clock_steps_back> <seeds>   part two: the real gate over many seeds
 //! real <bug> <trials> <seconds>         baseline: real clock, file, pipes and SIGKILL (Linux)
 const std = @import("std");
 const builtin = @import("builtin");
@@ -121,6 +121,7 @@ pub fn main(init: std.process.Init) !u8 {
         const options: world.Options = .{
             .keys = !std.mem.eql(u8, name, "ignores_keys"),
             .bounded = !std.mem.eql(u8, name, "unbounded"),
+            .clock_steps_back = std.mem.eql(u8, name, "clock_steps_back"),
         };
         try many(init.io, gpa, out, name, try std.fmt.parseInt(u64, args[3], 10), options);
         return 0;
@@ -186,7 +187,7 @@ pub fn main(init: std.process.Init) !u8 {
         try out.flush(); // fork copies unflushed buffers
         for (0..trials) |trial| {
             const r = switch (bug) {
-                inline else => |b| try real.trial(b, init.io, trial, budget),
+                inline else => |b| try real.trial(b, trial, budget),
             };
             try out.print("{{\"bug\": \"{s}\", \"bug_number\": {d}, \"trial\": {d}, \"budget_seconds\": {d}, \"found\": {}, \"seconds\": {d:.3}, \"violation\": \"{s}\", \"episodes\": {d}, \"actions\": {d}, \"kills\": {d}, \"unknown\": {d}, \"gate_panics\": {d}}}\n", .{
                 @tagName(bug), @intFromEnum(bug), trial, budget, r.violation != .none, r.seconds, @tagName(r.violation), r.episodes, r.actions, r.kills, r.unknown, r.panics,
