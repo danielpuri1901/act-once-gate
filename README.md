@@ -31,6 +31,16 @@ The rules are under Pre-registration.
 | random faults do as well, full 60 seconds | no |
 <!-- /verdict -->
 
+Two of these answers need care.
+The "same running time" row was nearly decided before the run, because simulated time costs nothing.
+The "full 60 seconds" row is "no" only because of bugs 1 and 4.
+Both need a power loss, and SIGKILL is not a power loss.
+For the other three bugs, random faults on a real process are good enough.
+
+Zero double actions follows from the assumptions under Limits.
+The run checks that the code keeps to them.
+The last two rows of the next table show what happens when an assumption breaks.
+
 ### Part two: 1,000,000 seeds for each row
 
 Only the first row carries the registered number.
@@ -75,6 +85,11 @@ The times are tiny because simulated time costs nothing.
 <!-- uniform -->
 The uniform simulator also found every planted bug. Median seeds needed, uniform against full: bug 1: 87 against 10, bug 2: 1 against 1, bug 3: 1 against 1, bug 4: 49,433 against 3,325, bug 5: 225 against 14.
 <!-- /uniform -->
+
+So for bugs 2 and 3 the uniform simulator needs no more seeds at the median.
+For the other bugs the full simulator needs fewer.
+Uniform faults inside the simulator still found every bug in at most a few seconds.
+The simulator itself, with its virtual clock and its power losses, helps more than the fault mix does.
 
 ### Baseline: a real process
 
@@ -233,7 +248,8 @@ Zig does not check that a write is durable.
 A missing `sync` compiles, and here only a crash model with power loss found it.
 The part two runner first copied each thread's counts before the thread had ended.
 A by-value capture in a `for` loop did that, and the compiler did not warn.
-CI showed 73,325 seeds where 100,000 were asked for, and the runner now stops if a seed is missing.
+CI then reported fewer seeds than it was asked for.
+The runner now stops if a seed is missing.
 
 ## The paper
 
