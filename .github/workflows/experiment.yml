@@ -1,0 +1,47 @@
+name: Experiment
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: experiment
+  cancel-in-progress: true
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/zig
+      - run: zig build -Doptimize=ReleaseSafe
+      - name: Part one, seeds to find each planted bug (nothing else runs on this machine)
+        run: |
+          for mode in swarm uniform; do
+            for bug in 1 2 3 4 5 6; do
+              ./zig-out/bin/act-once-gate hunt $bug $mode 100 | tee -a hunt.jsonl
+            done
+          done
+      - name: Part two, 1,000,000 seeds in three worlds
+        run: |
+          for world in main ignores_keys unbounded; do
+            ./zig-out/bin/act-once-gate many $world 1000000 | tee -a many.jsonl
+          done
+      - name: Baseline, real process, 60 seconds per trial
+        run: |
+          ./zig-out/bin/act-once-gate real 0 1 60 | tee -a real.jsonl
+          for bug in 1 2 3 4 5 6; do
+            ./zig-out/bin/act-once-gate real $bug 5 60 | tee -a real.jsonl
+          done
+      - name: One result file
+        if: always()
+        run: |
+          jq -n --arg commit "$GITHUB_SHA" --arg zig "$(zig version)" \
+            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg cpu "$(nproc) x $(lscpu | sed -n 's/^Model name: *//p')" \
+            --slurpfile hunt hunt.jsonl --slurpfile many many.jsonl --slurpfile real real.jsonl \
+            '{commit: $commit, zig: $zig, run: $run, cpu: $cpu, hunt: $hunt, many: $many, baseline: $real}' > experiment.json
+          cat experiment.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: experiment
+          path: experiment.json

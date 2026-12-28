@@ -1,0 +1,12 @@
+name: Zig 0.17.1
+description: Install the official Zig tarball and check it against the sum from ziglang.org/download/index.json
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -sSfLO https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+        echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig-x86_64-linux-0.17.1.tar.xz" | sha256sum -c
+        tar xf zig-x86_64-linux-0.17.1.tar.xz
+        echo "$RUNNER_TEMP/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
