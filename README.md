@@ -1,39 +1,125 @@
 # act-once-gate
 
-Work in progress, no results yet.
-
 A small gate, written in Zig, that sits between an agent and a tool and tries to make each intended action happen once.
 
 ## Results
 
-No results yet.
-The tables below are filled from `results/experiment.json` by `render.py`.
+<!-- headline -->
+- The real gate fired no intended action twice in 1,000,000 seeds (4,498,510 actions).
+  It answered unknown for 6.63% of the actions.
+- The simulator found 5 of 5 planted bugs, each in all seed ranges that it tried.
+- A real process with SIGKILL and network faults found 3 of 5 in 60-second trials.
+  It never found bug 1 (send before sync) and bug 4 (recovery trusts a damaged record).
+- Against a tool that ignores keys, the same gate fired 1,993,190 of 4,498,510 actions twice.
+  No gate can guarantee exactly once with such a tool.
+- Bug 4 showed up first as "an effect that nobody asked for" in 97 of 100 seed ranges.
+  That is the fourth check, not one of the three invariants.
+<!-- /headline -->
+
+`render.py` fills every block in this section from `results/experiment.json`.
+
+### Did it fail by its own rules?
+
+The rules are under Pre-registration.
 
 <!-- verdict -->
+| failure rule | happened |
+| --- | --- |
+| a double action in the main world | no |
+| a planted bug never found by the simulator | no |
+| random faults do as well, same running time | no |
+| random faults do as well, full 60 seconds | no |
 <!-- /verdict -->
 
+### Part two: 1,000,000 seeds for each row
+
+Only the first row carries the registered number.
+
 <!-- worlds -->
+| tool and network | seeds | actions | fired once | fired twice | lost, told failed | lost, told unknown | unknown (rate) | unknown that fired | unknown that was lost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| keys honoured | 1,000,000 | 4,498,510 | 3,874,917 | 0 (max 1) | 429,137 | 194,456 | 298,191 (6.63%) | 103,735 | 194,456 |
+| keys ignored | 1,000,000 | 4,498,510 | 1,881,727 | 1,993,190 (max 30) | 429,137 | 194,456 | 298,191 (6.63%) | 103,735 | 194,456 |
+| in-flight bound broken | 1,000,000 | 4,498,510 | 3,610,586 | 264,199 (max 4) | 424,286 | 199,439 | 327,347 (7.28%) | 127,908 | 199,439 |
+| gate clock steps back | 1,000,000 | 4,498,510 | 3,904,528 | 30,856 (max 4) | 448,206 | 114,920 | 168,325 (3.74%) | 53,405 | 114,920 |
 <!-- /worlds -->
 
 <!-- calm -->
+108,986 of 1,000,000 seeds (10.90%) had an outage or a gate downtime longer than the retention. In all other seeds, 3.13% of actions ended unknown.
 <!-- /calm -->
 
+### Part one: seeds needed to find each planted bug
+
+100 disjoint seed ranges for each row.
+"Full" draws a different fault mix for each seed (swarm testing) and crashes at I/O steps.
+"Uniform" uses one fixed fault rate and crashes at random times.
+The times are tiny because simulated time costs nothing.
+
 <!-- hunt -->
+| planted bug | simulator | ranges that found it | seeds median | seeds p95 | seeds worst | time median | time p95 | time worst | most common violation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1. send before sync | full | 100/100 | 10 | 42 | 88 | 0.076 ms | 0.259 ms | 0.539 ms | fired twice |
+| 1. send before sync | uniform | 100/100 | 87 | 287 | 549 | 0.835 ms | 2.86 ms | 5.17 ms | fired twice |
+| 2. new key on retry | full | 100/100 | 1 | 3 | 4 | 0.009 ms | 0.021 ms | 0.062 ms | fired twice |
+| 2. new key on retry | uniform | 100/100 | 1 | 4 | 6 | 0.018 ms | 0.042 ms | 0.086 ms | fired twice |
+| 3. timeout reported as failed | full | 100/100 | 1 | 3 | 6 | 0.01 ms | 0.023 ms | 0.052 ms | fired twice |
+| 3. timeout reported as failed | uniform | 100/100 | 1 | 4 | 7 | 0.017 ms | 0.047 ms | 0.067 ms | fired twice |
+| 4. recovery trusts a damaged record | full | 100/100 | 3,325 | 12,636 | 24,911 | 21.3 ms | 79 ms | 158 ms | unrequested effect |
+| 4. recovery trusts a damaged record | uniform | 100/100 | 49,433 | 180,339 | 350,790 | 320 ms | 1.16 s | 2.28 s | unrequested effect |
+| 5. retry after retention | full | 100/100 | 14 | 64 | 112 | 0.111 ms | 0.511 ms | 0.754 ms | fired twice |
+| 5. retry after retention | uniform | 100/100 | 225 | 1,225 | 2,525 | 2.08 ms | 11.5 ms | 23.9 ms | fired twice |
+| 6. extra: ignores the in-flight bound | full | 100/100 | 330 | 1,634 | 3,668 | 2.32 ms | 11.2 ms | 25.6 ms | fired twice |
+| 6. extra: ignores the in-flight bound | uniform | 100/100 | 13,197 | 84,542 | 127,348 | 124 ms | 815 ms | 1.21 s | fired twice |
 <!-- /hunt -->
 
 <!-- uniform -->
+The uniform simulator also found every planted bug. Median seeds needed, uniform against full: bug 1: 87 against 10, bug 2: 1 against 1, bug 3: 1 against 1, bug 4: 49,433 against 3,325, bug 5: 225 against 14.
 <!-- /uniform -->
 
+### Baseline: a real process
+
+A missing sync (bug 1) cannot show up here, because SIGKILL does not lose the page cache.
+A missing checksum (bug 4) did not show up either: SIGKILL does not tear a small write that already returned.
+For bugs 2, 3 and 5 a real process with random faults is enough, because it finds them in seconds.
+
 <!-- baseline -->
+| planted bug | trials that found it in 60 s | median time when found | found in the same time as the simulator | episodes | SIGKILLs |
+| --- | --- | --- | --- | --- | --- |
+| none, the real gate | 0/1 | - | - | 84 | 837 |
+| 1. send before sync | 0/5 | - | 0/5 (within 0.076 ms) | 409 | 4,068 |
+| 2. new key on retry | 5/5 | 525 ms | 0/5 (within 0.009 ms) | 5 | 71 |
+| 3. timeout reported as failed | 5/5 | 896 ms | 0/5 (within 0.01 ms) | 5 | 51 |
+| 4. recovery trusts a damaged record | 0/5 | - | 0/5 (within 21.3 ms) | 408 | 4,005 |
+| 5. retry after retention | 5/5 | 2.09 s | 0/5 (within 0.111 ms) | 22 | 218 |
+| 6. extra: ignores the in-flight bound | 2/5 | 35.2 s | 0/5 (within 2.32 ms) | 344 | 3,496 |
 <!-- /baseline -->
 
+### What the worlds contained
+
 <!-- faults -->
+| in the main world | count |
+| --- | --- |
+| process crashes | 1,281,234 |
+| power losses | 1,317,966 |
+| damaged log tails | 283,519 |
+| requests sent | 13,266,368 |
+| requests lost | 5,218,046 |
+| acks lost | 2,385,959 |
+| redeliveries | 1,346,673 |
+| late commits | 135,623 |
+| key replays | 4,626,696 |
+| expired key arrivals | 0 |
+| refusals | 893,382 |
+| unfinished | 0 |
+| seeds with long blackout | 108,986 |
 <!-- /faults -->
 
 <!-- speed -->
+The 1,000,000 main seeds took 2.4 s on 4 threads (417,664 seeds per second).
 <!-- /speed -->
 
 <!-- source -->
+Source: [the run](https://github.com/danielpuri1901/act-once-gate/actions/runs/52273528226), commit `f9dd393`, Zig 0.17.1, 4 x AMD EPYC 9V45 96-Core Processor.
 <!-- /source -->
 
 ## What the gate does
@@ -47,7 +133,9 @@ The reply can get lost, so the agent does not know whether the charge happened.
 4. It stops sending while the last request can still arrive before the tool forgets the key.
 5. It answers **done**, **failed** (surely not executed) or **unknown** (it may have happened, a person must look).
 
-The simulator runs the gate, the network, the disk, the clock and the tool from one seed (deterministic simulation testing: the same seed gives the same run, so a failure can be replayed).
+The simulator runs the gate, the network, the disk, the clock and the tool from one seed.
+This is deterministic simulation testing: the same seed gives the same run, so you can replay a failure.
+A late commit is a request that the tool runs after the sender stopped waiting for it.
 
 ## Pre-registration
 
@@ -118,7 +206,7 @@ A failing seed replays byte for byte, and CI compares the traces of two runs.
 ## What Zig made easier
 
 The gate takes its clock, disk and network as a compile-time parameter.
-The simulator and the real Linux process compile the same gate code, with no interface objects and no mocks library.
+The simulator and the real Linux process compile the same gate code, with no interface objects and no mocking library.
 Each planted bug is a second compile-time parameter, so the real gate contains none of them.
 
 ```zig
@@ -141,14 +229,29 @@ The simulator catches it, throws the gate's memory away and keeps the disk.
 
 The standard library changed a lot in Zig 0.16 and 0.17, so most older examples no longer compile.
 The baseline uses raw Linux system calls for `fork`, pipes and `SIGKILL`.
-Zig checks nothing about whether a write is durable: a missing `sync` compiles and passes every test without a crash model.
+Zig does not check that a write is durable.
+A missing `sync` compiles, and here only a crash model with power loss found it.
+The part two runner first copied each thread's counts before the thread had ended.
+A by-value capture in a `for` loop did that, and the compiler did not warn.
+CI showed 73,325 seeds where 100,000 were asked for, and the runner now stops if a seed is missing.
 
 ## The paper
 
 [Where Does Exactly-Once Live?](https://arxiv.org/abs/2609.29095) (arXiv 2609.29095) measures duplicate actions of language-model agents.
 It proves that checking and then retrying cannot give exactly once when a request is still on its way (Proposition 1), and that keys can, if the tool runs each key at most once (Proposition 2).
-Real tools forget keys after a while, which Proposition 2 does not cover.
+A real tool can forget a key after a retention time, and Proposition 2 does not cover that.
 This repository tests that case.
+
+<!-- paper -->
+| item | paper | this repository | gap |
+| --- | --- | --- | --- |
+| Duplicate rate when every write takes a key | 28% falls to 4% (language-model agents) | 0 fired twice in 4,498,510 actions | Theirs measures agents. Ours measures gate code under a fault model. |
+| Same key on the retry | 0% duplicates in 432 re-issues | the gate has no other choice | Their tool never forgets a key. |
+| New key on the retry | seen only twice | planted bug 2, median seeds to find it: 1 | Two cases are too few for a rate. |
+| Proposition 1: a late commit beats read-back | proof | no keys: 1,993,190 fired twice | This gate never reads back, so it does not test verification. |
+| Proposition 2: keys suffice | proof, for a tool that runs each key at most once | bound broken: 264,199 fired twice; clock steps back: 30,856 | A real tool can forget a key. The proof does not cover that. |
+| Waiting for a bound (section 6.3) | heavy tail: 1 hour wait gives 84% exactly-once success, keys with a guard 94% | the gate assumes a bound and a retention time | Few APIs document a bound, the paper says. |
+<!-- /paper -->
 
 ## Related work
 
@@ -171,5 +274,7 @@ Zero double actions depends on these assumptions.
   Recovery stops at the first bad record, so damage in the middle of the log would drop later intents.
 - A failed fsync and a log file whose directory entry was not synced are not modelled.
 - The log is never compacted, and one gate process owns it.
+- The gate answers "failed" only when the tool refuses an action or when its own log is full.
+  It never guesses "failed" from silence.
 - The unknown rate depends on the outages and downtimes that the generator draws.
   It is not a property of the gate alone.

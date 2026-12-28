@@ -77,10 +77,44 @@ rules = [["a double action in the main world", m["fired_twice"] > 0],
          ["random faults do as well, same running time", same],
          ["random faults do as well, full 60 seconds", full]]
 blocks["verdict"] = table(["failure rule", "happened"], [[name, "yes" if hit else "no"] for name, hit in rules])
+also = "The uniform simulator also found every planted bug. " if all(hunt[b, "uniform"]["found"] for b in limit) else ""
 blocks["uniform"] = ("The uniform simulator needs no more seeds than the swarm simulator for any of the five bugs." if fewer else
-    "Seeds needed, uniform against swarm (median): " + ", ".join(
-        f'bug {b}: {hunt[b, "uniform"].get("seeds_median", "not found")} against {hunt[b, "swarm"].get("seeds_median", "not found")}'
+    also + "Median seeds needed, uniform against full: " + ", ".join(
+        f'bug {b}: {hunt[b, "uniform"].get("seeds_median", 0):,} against {hunt[b, "swarm"].get("seeds_median", 0):,}'
         for b in limit) + ".")
+h = {b: hunt[b, "swarm"] for b in BUGS}
+found_real = [b for b in range(1, 6) if tries[b]]
+missed = " and ".join(f"bug {b} ({BUGS[b]})" for b in range(1, 6) if not tries[b])
+ignore = many["ignores_keys"]
+odd = h[4]["first_violation_kinds"]["unrequested_effect"]
+twice = "no intended action" if m["fired_twice"] == 0 else f'{m["fired_twice"]:,} intended actions'
+blocks["headline"] = "\n".join([
+    f'- The real gate fired {twice} twice in {m["seeds"]:,} seeds ({m["actions"]:,} actions).',
+    f'  It answered unknown for {pct(m["unknown"], m["actions"])} of the actions.',
+    f'- The simulator found {sum(bool(h[b]["found"]) for b in range(1, 6))} of 5 planted bugs, each in all seed ranges that it tried.',
+    f'- A real process with SIGKILL and network faults found {len(found_real)} of 5 in 60-second trials.',
+    f'  It never found {missed}.',
+    f'- Against a tool that ignores keys, the same gate fired {ignore["fired_twice"]:,} of {ignore["actions"]:,} actions twice.',
+    "  No gate can guarantee exactly once with such a tool.",
+    f'- Bug 4 showed up first as "an effect that nobody asked for" in {odd} of {h[4]["found"]} seed ranges.',
+    "  That is the fourth check, not one of the three invariants.",
+])
+
+u = many["unbounded"]
+clock = many["clock_steps_back"]
+paper = [
+    ["Duplicate rate when every write takes a key", "28% falls to 4% (language-model agents)",
+     f'{m["fired_twice"]:,} fired twice in {m["actions"]:,} actions', "Theirs measures agents. Ours measures gate code under a fault model."],
+    ["Same key on the retry", "0% duplicates in 432 re-issues", "the gate has no other choice", "Their tool never forgets a key."],
+    ["New key on the retry", "seen only twice", f'planted bug 2, median seeds to find it: {h[2]["seeds_median"]:,}', "Two cases are too few for a rate."],
+    ["Proposition 1: a late commit beats read-back", "proof",
+     f'no keys: {ignore["fired_twice"]:,} fired twice', "This gate never reads back, so it does not test verification."],
+    ["Proposition 2: keys suffice", "proof, for a tool that runs each key at most once",
+     f'bound broken: {u["fired_twice"]:,} fired twice; clock steps back: {clock["fired_twice"]:,}', "A real tool can forget a key. The proof does not cover that."],
+    ["Waiting for a bound (section 6.3)", "heavy tail: 1 hour wait gives 84% exactly-once success, keys with a guard 94%",
+     "the gate assumes a bound and a retention time", "Few APIs document a bound, the paper says."],
+]
+blocks["paper"] = table(["item", "paper", "this repository", "gap"], paper)
 blocks["source"] = f'Source: [the run]({r["run"]}), commit `{r["commit"][:7]}`, Zig {r["zig"]}, {r["cpu"]}.'
 
 readme = root / "README.md"
