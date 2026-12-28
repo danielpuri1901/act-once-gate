@@ -219,7 +219,7 @@ pub fn World(comptime bug: gate.Bug) type {
             return w.clock < faults_end;
         }
 
-        fn note(w: *Self, comptime what: []const u8, a: u64, b: u64) void {
+        fn note(w: *Self, what: []const u8, a: u64, b: u64) void {
             w.hash.update(what);
             w.hash.update(std.mem.asBytes(&[3]u64{ w.clock, a, b }));
             if (w.trace) |out| out.print("{d:>12} {s} {x} {x}\n", .{ w.clock, what, a, b }) catch {};

@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/zig
-      - run: zig fmt --check build.zig src
+      - run: zig fmt build.zig src && git diff --exit-code
       - run: if [ -f results/experiment.json ]; then python3 render.py --check; fi
       - run: zig build test
       - run: zig build test -Doptimize=ReleaseSafe
