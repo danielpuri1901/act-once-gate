@@ -83,13 +83,14 @@ fn many(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, name: []const u
         h.* = try std.Thread.spawn(.{}, Batch.run, .{ b, &next, seeds, options });
     }
     var total: Batch = .{};
-    for (batches, handles) |b, h| {
-        h.join();
+    for (batches, handles) |*b, h| {
+        h.join(); // read the counts only after the thread has ended
         total.stats.add(b.stats);
         total.hash ^= b.hash;
         total.first_violation = @min(total.first_violation, b.first_violation);
     }
     const took = seconds(io, start);
+    if (total.stats.seeds != seeds) return error.SeedsMissing;
     try out.print("{{\"world\": \"{s}\", \"threads\": {d}, \"seconds\": {d:.3}, \"seeds_per_second\": {d:.0}, \"hash\": \"{x}\", ", .{
         name, threads, took, @as(f64, @floatFromInt(seeds)) / took, total.hash,
     });
@@ -109,7 +110,7 @@ pub fn main(init: std.process.Init) !u8 {
     const command = args[1];
     if (std.mem.eql(u8, command, "sim")) {
         const seed = try std.fmt.parseInt(u64, args[2], 10);
-        const bug: gate.Bug = @enumFromInt(try std.fmt.parseInt(u8, args[3], 10));
+        const bug: gate.Bug = @fromBackingInt(@intCast(try std.fmt.parseInt(u8, args[3], 10)));
         const r = switch (bug) {
             inline else => |b| world.runSeed(b, seed, .{}, out),
         };
@@ -126,7 +127,7 @@ pub fn main(init: std.process.Init) !u8 {
         try many(init.io, gpa, out, name, try std.fmt.parseInt(u64, args[3], 10), options);
         return 0;
     }
-    const bug: gate.Bug = @enumFromInt(try std.fmt.parseInt(u8, args[2], 10));
+    const bug: gate.Bug = @fromBackingInt(@intCast(try std.fmt.parseInt(u8, args[2], 10)));
     if (std.mem.eql(u8, command, "check")) {
         const budget = try std.fmt.parseInt(u64, args[3], 10);
         for (0..budget) |seed| {
@@ -156,14 +157,14 @@ pub fn main(init: std.process.Init) !u8 {
             const f = switch (bug) {
                 inline else => |b| hunt(b, init.io, i * range_stride, options),
             };
-            kinds[@intFromEnum(f.violation)] += 1;
+            kinds[@backingInt(f.violation)] += 1;
             if (f.seeds == 0) continue;
             needed[found] = f.seeds;
             took[found] = f.seconds;
             found += 1;
         }
         try out.print("{{\"bug\": \"{s}\", \"bug_number\": {d}, \"mode\": \"{s}\", \"ranges\": {d}, \"found\": {d}, \"seed_cap\": {d}, \"total_seconds\": {d:.3}", .{
-            @tagName(bug), @intFromEnum(bug), args[3], tried, found, range_cap, seconds(init.io, start),
+            @tagName(bug), @backingInt(bug), args[3], tried, found, range_cap, seconds(init.io, start),
         });
         if (found > 0) {
             std.mem.sort(u64, needed[0..found], {}, lessThan(u64));
@@ -190,7 +191,7 @@ pub fn main(init: std.process.Init) !u8 {
                 inline else => |b| try real.trial(b, trial, budget),
             };
             try out.print("{{\"bug\": \"{s}\", \"bug_number\": {d}, \"trial\": {d}, \"budget_seconds\": {d}, \"found\": {}, \"seconds\": {d:.3}, \"violation\": \"{s}\", \"episodes\": {d}, \"actions\": {d}, \"kills\": {d}, \"unknown\": {d}, \"gate_panics\": {d}}}\n", .{
-                @tagName(bug), @intFromEnum(bug), trial, budget, r.violation != .none, r.seconds, @tagName(r.violation), r.episodes, r.actions, r.kills, r.unknown, r.panics,
+                @tagName(bug), @backingInt(bug), trial, budget, r.violation != .none, r.seconds, @tagName(r.violation), r.episodes, r.actions, r.kills, r.unknown, r.panics,
             });
             try out.flush();
         }

@@ -387,11 +387,11 @@ pub fn World(comptime bug: gate.Bug) type {
 
         pub fn answer(w: *Self, id: u64, o: gate.Outcome) Error!void {
             try w.crashPoint();
-            const a: usize = @intCast(id >> 8 & 0xffff);
+            const a: usize = @intCast(id >> 8);
             const attempt: usize = @intCast(id & 0xff);
             if (a >= w.actions or attempt > 1 or !w.asked[a][attempt] or w.answers[a][attempt] != null) return;
             w.answers[a][attempt] = o;
-            w.note("answer", id, @intFromEnum(o));
+            w.note("answer", id, @backingInt(o));
             // An agent that is told "failed" starts the task over, once.
             if (o == .failed and attempt == 0) w.queue.push(.{ .t = w.clock + 1 * second, .kind = .submit, .id = id + 1 });
         }
@@ -438,7 +438,7 @@ pub fn World(comptime bug: gate.Bug) type {
         }
 
         fn arrive(w: *Self, e: Event) void {
-            const a: usize = @intCast(e.id >> 8 & 0xffff);
+            const a: usize = @intCast(e.id >> 8);
             const attempt: usize = @intCast(e.id & 0xff);
             const asked = a < w.actions and attempt < 2 and w.asked[a][attempt];
             const refuses = asked and w.refused_action[a];
@@ -580,6 +580,13 @@ test "the real gate holds the invariants on 2000 seeds" {
     try std.testing.expectEqual(0, total.expired_key_arrivals);
 }
 
+test "a damaged record with a huge action id is an unrequested effect, not a panic" {
+    var t: Tool = .{};
+    _ = t.call(0, 1 << 60, 1, false, false, true, 1);
+    try std.testing.expectEqual(1, t.unrequested);
+    for (0..20000) |seed| _ = runSeed(.trust_torn_record, seed, .{}, null);
+}
+
 test "same seed, same trace hash" {
     try std.testing.expectEqual(runSeed(.none, 7, .{}, null).hash, runSeed(.none, 7, .{}, null).hash);
 }
@@ -598,8 +605,9 @@ test "recovery stops at a torn tail and at a flipped bit" {
         const first = gate.encode(1, 0, 5, 0);
         var second_rec = gate.encode(1, 1 << 8, 6, 0);
         if (tail == gate.record_len) second_rec[20] ^= 1;
-        try w.append(&first);
-        try w.append(second_rec[0..tail]);
+        @memcpy(w.disk.data[0..first.len], &first);
+        @memcpy(w.disk.data[first.len..][0..tail], second_rec[0..tail]);
+        w.disk.len = first.len + tail;
         var g: gate.Gate(World(.none), .none) = undefined;
         try g.recover(&w, limits);
         try std.testing.expectEqual(1, g.len);

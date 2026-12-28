@@ -100,7 +100,7 @@ pub fn Gate(comptime Env: type, comptime bug: Bug) type {
                         _ = self.add(id, key, std.mem.readInt(u64, rec[29..37], .little), true);
                     }
                 } else if (self.find(id)) |it| {
-                    it.outcome = @enumFromInt(kind - kind_intent - 1);
+                    it.outcome = @fromBackingInt(@intCast(kind - kind_intent - 1));
                 }
             }
             try env.truncate(@min(off, n / record_len * record_len));
@@ -177,7 +177,7 @@ pub fn Gate(comptime Env: type, comptime bug: Bug) type {
 
         /// Record first, answer second.
         fn finish(self: *Self, it: *Intent, o: Outcome) !void {
-            try self.env.append(&encode(kind_intent + 1 + @intFromEnum(o), it.id, it.key, it.t0));
+            try self.env.append(&encode(kind_intent + 1 + @backingInt(o), it.id, it.key, it.t0));
             try self.env.sync();
             it.outcome = o;
             try self.env.answer(it.id, o);

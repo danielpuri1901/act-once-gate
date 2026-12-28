@@ -15,6 +15,7 @@ jobs:
       - run: zig fmt build.zig src && git diff --exit-code
       - run: if [ -f results/experiment.json ]; then python3 render.py --check; fi
       - run: zig build test
+        if: success() || failure()
       - run: zig build test -Doptimize=ReleaseSafe
         if: success() || failure()
   determinism:

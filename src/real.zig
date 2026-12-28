@@ -74,7 +74,7 @@ const Process = struct {
         try writeMessage(p.out, .{ .tag = .send, .id = r.id, .key = @bitCast(r.key), .t = r.sent_at });
     }
     pub fn answer(p: *Process, id: u64, o: gate.Outcome) !void {
-        try writeMessage(p.out, .{ .tag = .answer, .id = id, .value = @intFromEnum(o) });
+        try writeMessage(p.out, .{ .tag = .answer, .id = id, .value = @backingInt(o) });
     }
 };
 
@@ -168,7 +168,7 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
                     ended = true;
                     break;
                 }
-                const a: usize = @intCast(m.id >> 8 & 0xffff);
+                const a: usize = @intCast(m.id >> 8);
                 const attempt: usize = @intCast(m.id & 0xff);
                 switch (m.tag) {
                     .send => {
@@ -178,8 +178,8 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
                     },
                     .answer => {
                         if (a >= actions or attempt > 1 or !asked[a][attempt] or answers[a][attempt] != null) continue;
-                        answers[a][attempt] = @enumFromInt(m.value);
-                        if (m.value == @intFromEnum(gate.Outcome.failed) and attempt == 0)
+                        answers[a][attempt] = @fromBackingInt(@intCast(m.value));
+                        if (m.value == @backingInt(gate.Outcome.failed) and attempt == 0)
                             queue.push(.{ .t = clock() + 1 * ms, .kind = .submit, .id = m.id + 1 });
                     },
                     else => unreachable,
@@ -197,11 +197,11 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
                 while (!ended and try readMessage(c.from, &m)) {
                     if (m.tag == .send) queue.push(.{ .t = clock() + Net.delay(random), .kind = .arrive, .id = m.id, .key = @bitCast(m.key), .sent_at = m.t });
                     if (m.tag == .answer) {
-                        const a: usize = @intCast(m.id >> 8 & 0xffff);
+                        const a: usize = @intCast(m.id >> 8);
                         const attempt: usize = @intCast(m.id & 0xff);
                         if (a < actions and attempt < 2 and asked[a][attempt] and answers[a][attempt] == null) {
-                            answers[a][attempt] = @enumFromInt(m.value);
-                            if (m.value == @intFromEnum(gate.Outcome.failed) and attempt == 0)
+                            answers[a][attempt] = @fromBackingInt(@intCast(m.value));
+                            if (m.value == @backingInt(gate.Outcome.failed) and attempt == 0)
                                 queue.push(.{ .t = clock() + 1 * ms, .kind = .submit, .id = m.id + 1 });
                         }
                     }
@@ -222,7 +222,7 @@ fn episode(comptime bug: gate.Bug, random: std.Random, total: *Result) !world.Vi
 
         while (queue.len > 0 and queue.nextTime() <= clock()) {
             const e = queue.pop();
-            const a: usize = @intCast(e.id >> 8 & 0xffff);
+            const a: usize = @intCast(e.id >> 8);
             const attempt: usize = @intCast(e.id & 0xff);
             switch (e.kind) {
                 .restart => {
