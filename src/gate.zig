@@ -86,13 +86,11 @@ pub fn Gate(comptime Env: type, comptime bug: Bug) type {
             const n = try env.read(&log);
             var off: usize = 0;
             while (off < n) : (off += record_len) {
-                var rec: [record_len]u8 = @splat(0);
-                const have = @min(record_len, n - off);
-                @memcpy(rec[0..have], log[off..][0..have]);
-                if (bug != .trust_torn_record) {
-                    if (have < record_len) break;
-                    if (std.mem.readInt(u32, rec[0..4], .little) != std.hash.Crc32.hash(rec[4..])) break;
-                }
+                if (n - off < record_len) break;
+                const rec = log[off..][0..record_len];
+                // Planted bug 4: a record with a torn or corrupt body is believed.
+                if (bug != .trust_torn_record and
+                    std.mem.readInt(u32, rec[0..4], .little) != std.hash.Crc32.hash(rec[4..])) break;
                 const kind = rec[4];
                 if (kind < kind_intent or kind > kind_intent + 3) break;
                 const id = std.mem.readInt(u64, rec[5..13], .little);
@@ -105,7 +103,7 @@ pub fn Gate(comptime Env: type, comptime bug: Bug) type {
                     it.outcome = @enumFromInt(kind - kind_intent - 1);
                 }
             }
-            try env.truncate(@min(off, n) / record_len * record_len);
+            try env.truncate(@min(off, n / record_len * record_len));
             // A process crash keeps unsynced bytes in the page cache. Sync them before acting on them.
             try env.sync();
         }
