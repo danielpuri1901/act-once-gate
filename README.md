@@ -1,5 +1,26 @@
 # act-once-gate
 
+**Stops an AI agent from doing the same thing twice, for example charging a card twice.**
+
+An agent sends a payment, and the reply gets lost.
+Did the payment go through?
+If the agent tries again, the customer may pay twice.
+This project sits between the agent and the payment tool.
+It writes down each action before it sends it, and it uses the same ID for every retry.
+When it cannot be sure, it says "unknown".
+
+**Result:** 4.5 million actions in a simulation with crashes and lost messages, and none happened twice.
+For 6.6% of them the answer was "unknown", so a person has to look.
+
+**Why Zig:** Zig is a small language that wants to be as fast as C, but easier and safer.
+The same code runs with a fake clock and disk in the simulation, and with real ones outside it.
+
+**Limit:** the tool must remember the ID.
+With a tool that ignores it, 44% of the actions happened twice.
+
+<details>
+<summary>How to run it, all numbers, and how it was tested</summary>
+
 A small gate, written in Zig, that sits between an agent and a tool and tries to make each intended action happen once.
 
 ## Results
@@ -294,3 +315,5 @@ Zero double actions depends on these assumptions.
   It never guesses "failed" from silence.
 - The unknown rate depends on the outages and downtimes that the generator draws.
   It is not a property of the gate alone.
+
+</details>
