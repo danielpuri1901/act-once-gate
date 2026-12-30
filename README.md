@@ -1,22 +1,17 @@
 # act-once-gate
 
-**Stops an AI agent from doing the same thing twice, for example charging a card twice.**
+**Idempotency layer for agent tool calls (Zig)**
 
-An agent sends a payment, and the reply gets lost.
-Did the payment go through?
-If the agent tries again, the customer may pay twice.
-This project sits between the agent and the payment tool.
-It writes down each action before it sends it, and it uses the same ID for every retry.
-When it cannot be sure, it says "unknown".
+When the reply to a tool call gets lost, an agent does not know if the action happened.
+If it retries, it can charge a card twice.
+This layer sits between the agent and the tool.
+It writes each action to a write-ahead log first, and it sends every retry with the same idempotency key, an ID that lets the tool ignore repeats.
+If it cannot be sure what happened, it answers "unknown".
+Zig is a small language in the style of C, and it can compile the same code for a simulator and for a real system.
 
-**Result:** 4.5 million actions in a simulation with crashes and lost messages, and none happened twice.
-For 6.6% of them the answer was "unknown", so a person has to look.
-
-**Why Zig:** Zig is a small language that wants to be as fast as C, but easier and safer.
-The same code runs with a fake clock and disk in the simulation, and with real ones outside it.
-
-**Limit:** the tool must remember the ID.
-With a tool that ignores it, 44% of the actions happened twice.
+I tested it with deterministic simulation testing: one seed controls all crashes and lost messages, so every failure can be replayed.
+In 1,000,000 simulated runs with 4.5 million actions, no action ran twice, and 6.6% ended as "unknown".
+With a tool that ignores the key, 44% ran twice.
 
 <details>
 <summary>How to run it, all numbers, and how it was tested</summary>
